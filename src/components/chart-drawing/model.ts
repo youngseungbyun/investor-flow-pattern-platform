@@ -176,7 +176,7 @@ export const FIB_LEVELS: Array<{ level: number; color: string; on: boolean }> = 
   { level: 2.618, color: '#f472b6', on: false },
 ];
 export const fibOn = (s: Shape) =>
-  FIB_LEVELS.map((l) => ({ ...l, on: s.levels?.find((x) => x.v === l.level)?.on ?? l.on }));
+  FIB_LEVELS.map((l) => ({ ...l, on: s.levels?.find((x) => x?.v === l.level)?.on ?? l.on }));
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -206,6 +206,8 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{
  * 읽지 못하는 항목(v 가 2보다 큼 · 모르는 type · 깨진 값)은 지우지 않고 unknown 으로 돌려준다.
  * 저장할 때 다시 붙여서 다음 버전이 쓴 도형을 이 버전이 지우지 않게 한다.
  */
+const ONE_POINT = new Set<Kind>(['hline', 'hray', 'vline', 'text']);
+
 export function splitRaw(raw: unknown): { shapes: Shape[]; unknown: unknown[] } {
   const shapes: Shape[] = [];
   const unknown: unknown[] = [];
@@ -221,7 +223,14 @@ export function splitRaw(raw: unknown): { shapes: Shape[]; unknown: unknown[] } 
     if (!r || typeof r !== 'object') continue;
     if (r.v === 2 && KIND_NAME[r.type as Kind] && Array.isArray(r.pts)) {
       const pts = r.pts as Pt[];
-      if (pts.length > 0 && pts.every((q) => q && isNum(q.p))) {
+      // 종류마다 그리는 데 필요한 점 개수. 모자라면 그리지 않고 모르는 항목으로 보존한다(차트 전체 오류 방지).
+      const need = ONE_POINT.has(r.type as Kind) ? 1 : 2;
+      const badOpt =
+        (r.d !== undefined && !isNum(r.d)) ||
+        (r.fill !== undefined && !isNum(r.fill)) ||
+        (r.text !== undefined && typeof r.text !== 'string') ||
+        (r.levels !== undefined && !Array.isArray(r.levels));
+      if (pts.length >= need && !badOpt && pts.every((q) => q && isNum(q.p))) {
         const st = (r.style ?? {}) as Partial<Style>;
         // 옛 코드용으로 같이 적은 칸(toSaved)은 버리고 pts 만 믿는다.
         // eslint-disable-next-line @typescript-eslint/no-unused-vars

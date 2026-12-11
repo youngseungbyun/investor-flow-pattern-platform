@@ -38,8 +38,8 @@ export const httpDrawingsApi: DrawingsApi = {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body,
-      // 다른 종목으로 갈 때 보내는 마지막 저장. keepalive 는 본문 64KB 까지만 된다.
-      keepalive: keepalive && body.length < 60_000,
+      // 다른 종목으로 갈 때 보내는 마지막 저장. keepalive 는 본문 64KiB 까지만 된다(한글은 글자당 3바이트라 바이트로 잰다).
+      keepalive: keepalive && new TextEncoder().encode(body).length < 60_000,
     });
     if (!r.ok) throw new SaveError(r.status);
   },

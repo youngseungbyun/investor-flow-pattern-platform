@@ -187,3 +187,13 @@ test('toSaved: 가로선 · 추세선은 옛 칸도 적고, 다시 읽으면 같
   assert.equal(back.unknown.length, 0);
   assert.deepEqual(back.shapes, [h, tr]);
 });
+
+test('splitRaw: 점이 모자라거나 칸 자료형이 틀린 v2 는 모르는 항목으로 보존', () => {
+  const bad = [
+    { id: 'a', v: 2, type: 'channel', pts: [{ t: '2026-01-02', p: 1 }], style: {}, d: 3 },
+    { id: 'b', v: 2, type: 'fib', pts: [{ t: '2026-01-02', p: 1 }, { t: '2026-01-05', p: 2 }], style: {}, levels: 'x' },
+  ];
+  const r = splitRaw(bad);
+  assert.equal(r.shapes.length, 0);
+  assert.equal(r.unknown.length, 2);
+});
