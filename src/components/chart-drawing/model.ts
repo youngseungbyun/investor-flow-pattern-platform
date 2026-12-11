@@ -9,11 +9,11 @@ export interface Pt {
   p: number;
 }
 
-export type Dash = 'solid' | 'dashed' | 'dotted';
+export type Dash = 'solid' | 'dash' | 'dot';
 export type Extend = 'none' | 'right' | 'both';
 
 export interface Style {
-  /** 'fg' 는 테마 전경색(어두운 화면에서 흰색, 밝은 화면에서 검정) */
+  /** 테마 토큰 이름('fg' · 'fg2' · 'gold' · 'ok' · 'up' · 'down', 라이트/다크를 따라감) 또는 '#rrggbb' */
   color: string;
   width: number;
   dash: Dash;
@@ -41,14 +41,30 @@ export interface Shape {
   hidden?: boolean;
   /** 추세선 연장 */
   extend?: Extend;
-  /** 추세선 정보 라벨(기울기 · 변화율 · 봉 수). 기본 켜짐 */
+  /** 추세선 정보 라벨 늘 보이기(고르거나 올리면 늘 보임) */
   info?: boolean;
-  /** 사각형 · 채널 안쪽 연한 채움 */
-  fill?: boolean;
-  /** 텍스트 내용, 가로선 이름 */
+  /** 사각형 · 채널 · 피보나치 채움 진하기 0 · 0.08 · 0.16 */
+  fill?: number;
+  /** 텍스트 내용(100자), 가로선 이름(20자) */
   text?: string;
-  /** 평행 채널 폭(가격). 평행선 = 기준선 + d */
+  /** 가로선 · 가로 광선 가격축 라벨(기본 켜짐) */
+  axisLabel?: boolean;
+  /** 평행 채널 폭(가격). 평행선 = 기준선 + d. 기획서의 셋째 점 c 대신 폭으로 둔다(기준선을 고치면 평행선이 따라오게). */
   d?: number;
+  /** 평행 채널 가운데 점선(기본 켜짐) */
+  mid?: boolean;
+  /** 피보나치 수준 켬/끔 */
+  levels?: Array<{ v: number; on: boolean }>;
+  /** 피보나치 뒤집기(0 과 1 을 바꿈) */
+  reverse?: boolean;
+  /** 피보나치 수준선 오른쪽 끝까지 */
+  extendRight?: boolean;
+  /** 피보나치 가격 표시(기본 켜짐) */
+  showPrice?: boolean;
+  /** 텍스트 글자 크기 12 · 14 · 16 */
+  size?: number;
+  /** 텍스트 바탕 채움 */
+  bg?: boolean;
 }
 
 export type ToolId =
@@ -65,7 +81,7 @@ export type ToolId =
   | 'text'
   | 'arrow';
 
-export type GroupId = 'lines' | 'fib' | 'shapes' | 'measure' | 'notes';
+export type GroupId = 'lines' | 'fib' | 'shapes' | 'notes';
 
 export interface ToolDef {
   id: ToolId;
@@ -75,7 +91,7 @@ export interface ToolDef {
   /** 그릴 때 찍는 점 수 */
   clicks: number;
   preset?: Partial<Shape>;
-  /** Alt+키 단축키 */
+  /** Alt+키 단축키(사각형은 Alt+Shift+R) */
   key?: string;
 }
 
@@ -86,22 +102,21 @@ export const TOOLS: ToolDef[] = [
   { id: 'hline', kind: 'hline', name: '가로선', group: 'lines', clicks: 1, key: 'H' },
   { id: 'hray', kind: 'hray', name: '가로 광선', group: 'lines', clicks: 1, key: 'J' },
   { id: 'vline', kind: 'vline', name: '세로선', group: 'lines', clicks: 1, key: 'V' },
-  { id: 'channel', kind: 'channel', name: '평행 채널', group: 'lines', clicks: 3, preset: { fill: true } },
+  { id: 'channel', kind: 'channel', name: '평행 채널', group: 'fib', clicks: 3 },
   { id: 'fib', kind: 'fib', name: '피보나치 되돌림', group: 'fib', clicks: 2, key: 'F' },
-  { id: 'rect', kind: 'rect', name: '사각형', group: 'shapes', clicks: 2, preset: { fill: true }, key: 'R' },
-  { id: 'measure', kind: 'measure', name: '측정', group: 'measure', clicks: 2, key: 'M' },
-  { id: 'text', kind: 'text', name: '텍스트', group: 'notes', clicks: 1, preset: { text: '메모' } },
-  { id: 'arrow', kind: 'arrow', name: '화살표', group: 'notes', clicks: 2 },
+  { id: 'rect', kind: 'rect', name: '사각형', group: 'shapes', clicks: 2, preset: { fill: 0.08 }, key: 'R' },
+  { id: 'arrow', kind: 'arrow', name: '화살표', group: 'shapes', clicks: 2 },
+  { id: 'text', kind: 'text', name: '텍스트', group: 'notes', clicks: 1 },
+  { id: 'measure', kind: 'measure', name: '측정', group: 'notes', clicks: 2, key: 'M' },
 ];
 
 export const TOOL = Object.fromEntries(TOOLS.map((t) => [t.id, t])) as Record<ToolId, ToolDef>;
 
 export const GROUPS: Array<{ id: GroupId; name: string }> = [
   { id: 'lines', name: '선' },
-  { id: 'fib', name: '피보나치' },
+  { id: 'fib', name: '채널 · 피보나치' },
   { id: 'shapes', name: '도형' },
-  { id: 'measure', name: '측정' },
-  { id: 'notes', name: '메모' },
+  { id: 'notes', name: '메모 · 측정' },
 ];
 
 export const KIND_NAME: Record<Kind, string> = {
@@ -123,21 +138,45 @@ export function shapeName(s: Shape): string {
   return KIND_NAME[s.type];
 }
 
-/** 색 팔레트. 'fg' 는 테마 전경색. 빨강 · 파랑은 상승 · 하락색과 같은 값이다. */
-export const PALETTE = ['fg', '#ff5165', '#4a8dff', '#f2c14e', '#3ecf9a', '#b57cff', '#ff9f43', '#22d3ee'];
+/** 색 팔레트(기획서 4.3). 토큰 색은 라이트/다크를 따라간다. */
+export const PALETTE: Array<{ c: string; name: string }> = [
+  { c: 'fg', name: '기본' },
+  { c: 'fg2', name: '회색' },
+  { c: 'gold', name: '금색' },
+  { c: 'ok', name: '초록' },
+  { c: 'up', name: '빨강' },
+  { c: 'down', name: '파랑' },
+  { c: '#a78bfa', name: '보라' },
+  { c: '#fb923c', name: '주황' },
+];
+
+const TOKEN: Record<string, string> = {
+  fg: 'var(--fg)',
+  fg2: 'var(--fg-2)',
+  gold: 'var(--gold)',
+  ok: 'var(--ok)',
+  up: 'var(--up)',
+  down: 'var(--down)',
+};
+/** 저장된 색 → SVG/CSS 색 */
+export const cssColor = (c: string) => TOKEN[c] ?? (/^#[0-9a-f]{3,8}$/i.test(c) ? c : 'var(--fg)');
 
 export const DEFAULT_STYLE: Style = { color: 'fg', width: 2, dash: 'solid' };
 
-/** 피보나치 되돌림 기본 수준과 색 */
-export const FIB_LEVELS: Array<{ level: number; color: string }> = [
-  { level: 0, color: '#a2a2ad' },
-  { level: 0.236, color: '#ff5165' },
-  { level: 0.382, color: '#ff9f43' },
-  { level: 0.5, color: '#3ecf9a' },
-  { level: 0.618, color: '#22d3ee' },
-  { level: 0.786, color: '#4a8dff' },
-  { level: 1, color: '#a2a2ad' },
+/** 피보나치 되돌림 수준과 색. 1.618 · 2.618 은 기본 꺼짐. */
+export const FIB_LEVELS: Array<{ level: number; color: string; on: boolean }> = [
+  { level: 0, color: '#a2a2ad', on: true },
+  { level: 0.236, color: '#fb923c', on: true },
+  { level: 0.382, color: '#f2c14e', on: true },
+  { level: 0.5, color: '#3ecf9a', on: true },
+  { level: 0.618, color: '#22d3ee', on: true },
+  { level: 0.786, color: '#a78bfa', on: true },
+  { level: 1, color: '#a2a2ad', on: true },
+  { level: 1.618, color: '#f472b6', on: false },
+  { level: 2.618, color: '#f472b6', on: false },
 ];
+export const fibOn = (s: Shape) =>
+  FIB_LEVELS.map((l) => ({ ...l, on: s.levels?.find((x) => x.v === l.level)?.on ?? l.on }));
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -190,8 +229,8 @@ export function splitRaw(raw: unknown): { shapes: Shape[]; unknown: unknown[] } 
           pts: pts.map((q) => ({ t: typeof q.t === 'string' ? q.t : '', p: q.p })),
           style: {
             color: typeof st.color === 'string' ? st.color : DEFAULT_STYLE.color,
-            width: isNum(st.width) ? st.width : DEFAULT_STYLE.width,
-            dash: st.dash === 'dashed' || st.dash === 'dotted' ? st.dash : 'solid',
+            width: isNum(st.width) ? Math.min(4, Math.max(1, st.width)) : DEFAULT_STYLE.width,
+            dash: st.dash === 'dash' || st.dash === 'dot' ? st.dash : 'solid',
           },
         });
         continue;
@@ -235,7 +274,7 @@ export interface History {
   future: Shape[][];
 }
 
-export const HISTORY_LIMIT = 100;
+export const HISTORY_LIMIT = 50;
 
 export const historyOf = (now: Shape[]): History => ({ past: [], now, future: [] });
 

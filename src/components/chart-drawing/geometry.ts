@@ -157,7 +157,7 @@ export function spanInfo(a: { t: string; p: number }, b: { t: string; p: number 
  * 피보나치 되돌림 수준 가격. 첫 점(a)이 1, 둘째 점(b)이 0 이다.
  * 저점 → 고점으로 그리면 0 이 고점, 0.618 은 고점에서 61.8% 되돌린 가격.
  */
-export function fibPrices(a: number, b: number, levels = FIB_LEVELS.map((l) => l.level)) {
+export function fibPrices(a: number, b: number, levels = FIB_LEVELS.filter((l) => l.on).map((l) => l.level)) {
   return levels.map((level) => ({ level, price: b + (a - b) * level }));
 }
 

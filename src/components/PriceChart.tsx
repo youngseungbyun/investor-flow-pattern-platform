@@ -538,7 +538,15 @@ export default function PriceChart({
         vertLine: { color: t.accent, labelBackgroundColor: t.accent },
         horzLine: { color: t.accent, labelBackgroundColor: t.accent },
       },
-      localization: { locale: 'ko-KR' },
+      // 십자선 날짜를 도형 축 라벨(2026.10.14)과 같은 모양으로 맞춘다.
+      localization: {
+        locale: 'ko-KR',
+        timeFormatter: (t: Time) => {
+          if (typeof t === 'string') return t.replace(/-/g, '.');
+          if (typeof t === 'object') return `${t.year}.${String(t.month).padStart(2, '0')}.${String(t.day).padStart(2, '0')}`;
+          return new Date(t * 1000).toISOString().slice(0, 10).replace(/-/g, '.');
+        },
+      },
     });
     const candles = chart.addSeries(CandlestickSeries, {
       // 원화 주가는 소수점이 없다. 기본값이면 축에 "310000.00" 처럼 찍힌다.
