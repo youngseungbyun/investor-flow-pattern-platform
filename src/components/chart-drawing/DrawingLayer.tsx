@@ -41,7 +41,7 @@ import {
   type ToolId,
 } from './model';
 import { ContextMenu, HelpPopover, ListPanel, PropsBar, TextEditor, altKey, modKey, type MenuItem } from './Panels';
-import { AxisLabels, Handles, Markers, ShapeView, channelWidth, handlePts, type Part, type Viewport, type XY } from './Shapes';
+import { AxisLabels, Handles, Markers, ShapeView, channelPts, channelWidth, handlePts, type Part, type Viewport, type XY } from './Shapes';
 import type { DrawingStore, SaveStatus } from './useDrawings';
 
 export interface DrawBar {
@@ -53,6 +53,11 @@ export interface DrawBar {
 }
 
 const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
+/** 차트를 누르면 도구 막대 버튼에 남은 포커스를 내려놓는다(화살표 키가 도형 이동으로 가게) */
+const dropButtonFocus = () => {
+  const el = document.activeElement;
+  if (el instanceof HTMLButtonElement) el.blur();
+};
 const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
@@ -320,7 +325,9 @@ export default function DrawingLayer({
   const downRef = useRef<XY | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
     const q = rel(e);
-    downRef.current = q;
+    // 왼쪽 누름만 "빈 곳 누르면 선택 해제" 판정에 쓴다(우클릭 · 메뉴 누름은 제외)
+    downRef.current = e.button === 0 ? q : null;
+    dropButtonFocus();
     if (!tool || !vp || !store.ready || e.button !== 0) return;
     if (q.x > vp.w || q.y > vp.h) return;
     const raw = vp.toPt(q.x, q.y, snapOn(e));
@@ -433,6 +440,7 @@ export default function DrawingLayer({
   const startDrag = (e: React.PointerEvent, s: Shape, part: Part) => {
     if (e.button !== 0 || tool) return;
     e.stopPropagation();
+    dropButtonFocus();
     e.preventDefault();
     setSel(s.id);
     setMenu(null);
@@ -464,6 +472,8 @@ export default function DrawingLayer({
   const openMenu = (e: React.MouseEvent, s: Shape | null) => {
     e.preventDefault();
     e.stopPropagation();
+    // 맥은 Ctrl+클릭도 우클릭으로 읽는다. Ctrl+끌기(복제)가 시작됐으면 메뉴를 열지 않는다.
+    if (drag.current) return;
     if (tool) {
       pickTool(null);
       return;
@@ -567,13 +577,34 @@ export default function DrawingLayer({
   }
   const editShape = editing?.kind === 'edit' ? store.shapes.find((s) => s.id === editing.id) : undefined;
 
+  const propsHandlers = (sh: Shape) => ({
+    onPatch: (p: Partial<Shape>) => patch(sh.id, p),
+    onStyle: (p: Partial<Style>) => {
+      const style = { ...sh.style, ...p };
+      setLastStyle((m) => ({ ...m, [sh.type]: style }));
+      patch(sh.id, { style });
+    },
+    onLock: () => patch(sh.id, { locked: !sh.locked }),
+    onClone: () => clone(sh.id),
+    onHide: () => {
+      patch(sh.id, { hidden: true });
+      setSel(null);
+    },
+    onDelete: () => remove(sh.id),
+    onEditText: () => setEditing({ kind: 'edit', id: sh.id }),
+  });
+
   /** 속성 막대 자리: 도형 위쪽 바깥 12px, 막히면 아래, 차트 밖이면 안쪽 */
   const barPos = (() => {
     if (!selected || !vp || dragging) return null;
-    const hp = handlePts(selected, vp);
+    const hp: XY[] = handlePts(selected, vp);
+    if (selected.type === 'channel') {
+      const c = channelPts(selected);
+      for (const q of [c.a2, c.b2]) hp.push({ x: vp.x(q.t) ?? 0, y: vp.y(q.p) ?? 0 });
+    }
     if (selected.type === 'hline' || selected.type === 'hray') {
       const y = vp.y(selected.pts[0].p) ?? 0;
-      hp.push({ x: vp.w / 2, y, part: 0 });
+      hp.push({ x: vp.w / 2, y });
     }
     if (hp.length === 0) return null;
     const ys = hp.map((p) => p.y);
@@ -581,9 +612,12 @@ export default function DrawingLayer({
     const top = Math.min(...ys);
     const bottom = Math.max(...ys);
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    let y = top - 12 - 38;
-    if (y < 4) y = bottom + 12;
-    if (y > vp.h - 44) y = Math.max(4, Math.min(top - 50, vp.h - 44));
+    // 도형 라벨(정보 · 측정 · 이름)이 도형에서 30px 안쪽에 붙으므로 그만큼 더 띄운다.
+    const pad = 30;
+    let y = top - pad - 38;
+    if (y < 4) y = bottom + pad;
+    // 위아래 모두 막히면(도형이 화면을 거의 다 채움) 차트 맨 위에 둔다.
+    if (y > vp.h - 44) y = 4;
     return { cx: Math.min(Math.max(cx, 0), vp.w), y };
   })();
 
@@ -621,6 +655,7 @@ export default function DrawingLayer({
         disabled={!store.ready}
         onClear={() => setConfirmClear(true)}
       />
+      {mobile && selected && !tool && !editing && !dragging && <PropsBar s={selected} top={0} docked {...propsHandlers(selected)} />}
       <div
         ref={wrapRef}
         className="relative min-w-0 flex-1"
@@ -637,7 +672,11 @@ export default function DrawingLayer({
       >
         {children}
         {vp && (
-          <svg className="pointer-events-none absolute inset-0 z-10 h-full w-full" role="img" aria-label={`그린 도형 ${shapes.length}개`}>
+          <svg
+            className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+            // 도형 · 핸들을 손가락으로 끌 때 브라우저가 화면 스크롤로 가져가지 않게(svg 안쪽 요소의 touch-action 은 무시돼서 바깥에 둔다)
+            style={{ touchAction: 'none' }}
+            role="img" aria-label={`그린 도형 ${shapes.length}개`}>
             <Markers />
             <defs>
               <clipPath id={clipId}>
@@ -684,28 +723,16 @@ export default function DrawingLayer({
           )}
         </div>
 
-        {selected && barPos && !tool && !editing && (
+        {selected && barPos && !tool && !editing && !mobile && (
           <BarAt cx={barPos.cx} y={barPos.y} areaW={vp?.w ?? 600}>
             <PropsBar
               s={selected}
               top={0}
-              onPatch={(p) => patch(selected.id, p)}
-              onStyle={(p) => {
-                const style = { ...selected.style, ...p };
-                setLastStyle((m) => ({ ...m, [selected.type]: style }));
-                patch(selected.id, { style });
-              }}
-              onLock={() => patch(selected.id, { locked: !selected.locked })}
-              onClone={() => clone(selected.id)}
-              onHide={() => {
-                patch(selected.id, { hidden: true });
-                setSel(null);
-              }}
-              onDelete={() => remove(selected.id)}
-              onEditText={() => setEditing({ kind: 'edit', id: selected.id })}
+              {...propsHandlers(selected)}
             />
           </BarAt>
         )}
+        
 
         {editing && vp && (() => {
           const pt = editing.kind === 'new' ? editing.pt : editShape?.pts[0];
@@ -834,7 +861,7 @@ function hintOf(t: ToolDef, n: number) {
 /** 저장 상태 한 줄. 차트 카드 첫 줄 오른쪽에 둔다. */
 export function SaveLine({ status, retry }: { status: SaveStatus; retry: () => void }) {
   const btn = (
-    <button type="button" className="chip !px-2.5 !py-0.5 !text-[11.5px]" onClick={retry}>
+    <button type="button" className="rounded-[var(--r-pill)] bg-surface-3 px-2.5 py-0.5 text-[11.5px] font-medium text-fg hover:bg-accent-soft" onClick={retry}>
       다시 시도
     </button>
   );

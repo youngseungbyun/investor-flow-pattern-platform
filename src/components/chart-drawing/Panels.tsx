@@ -47,7 +47,7 @@ export function Btn({
       aria-pressed={on}
       disabled={disabled}
       onClick={onClick}
-      className={`grid h-8 shrink-0 place-items-center rounded-[6px] text-[12px] transition-colors disabled:opacity-35 max-md:h-11 ${
+      className={`grid h-8 shrink-0 place-items-center whitespace-nowrap rounded-[6px] text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--accent-line)] disabled:opacity-35 max-md:h-11 ${
         wide ? 'px-2' : 'w-8 max-md:w-11'
       } ${on ? 'bg-accent-soft text-fg' : 'text-mute hover:bg-surface-2 hover:text-fg'}`}
     >
@@ -67,7 +67,7 @@ const EXT: Array<{ v: Extend; name: string }> = [
   { v: 'both', name: '양쪽 연장' },
 ];
 const FILLS = [
-  { v: 0, name: '채움 없음' },
+  { v: 0, name: '없음' },
   { v: 0.08, name: '옅게' },
   { v: 0.16, name: '보통' },
 ];
@@ -83,9 +83,12 @@ export function PropsBar({
   onHide,
   onDelete,
   onEditText,
+  docked,
 }: {
   s: Shape;
   top: number;
+  /** 모바일: 도구 막대 바로 위 가로 막대로 붙인다 */
+  docked?: boolean;
   onPatch: (p: Partial<Shape>) => void;
   onStyle: (p: Partial<Shape['style']>) => void;
   onLock: () => void;
@@ -112,8 +115,12 @@ export function PropsBar({
       ref={ref}
       role="toolbar"
       aria-label={`${shapeName(s)} 속성`}
-      className={`absolute left-1/2 z-30 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-[var(--r-field)] bg-surface-3 p-0.5 [scrollbar-width:none] max-md:overflow-visible ${SHADOW}`}
-      style={{ top }}
+      className={
+        docked
+          ? 'relative z-30 flex w-full items-center gap-1 overflow-x-auto bg-surface-3 px-1 py-1 [scrollbar-width:none]'
+          : `absolute left-1/2 z-30 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 rounded-[var(--r-field)] bg-surface-3 p-0.5 ${SHADOW}`
+      }
+      style={docked ? undefined : { top }}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
@@ -125,7 +132,7 @@ export function PropsBar({
             <span className="h-3.5 w-3.5 rounded-full" style={{ background: cssColor(s.style.color) }} />
           </Btn>
           {pop === 'color' && (
-            <div className={`absolute left-0 top-[calc(100%+6px)] z-40 grid w-[164px] grid-cols-4 gap-1 rounded-[var(--r-field)] bg-surface-3 p-2 ${SHADOW}`} role="listbox" aria-label="색">
+            <div className={`absolute left-0 top-[calc(100%+6px)] z-40 max-md:fixed max-md:inset-x-2 max-md:bottom-2 max-md:top-auto max-md:w-auto grid w-[164px] grid-cols-4 gap-1 rounded-[var(--r-field)] bg-surface-3 p-2 ${SHADOW}`} role="listbox" aria-label="색">
               {PALETTE.map((p) => (
                 <button
                   key={p.c}
@@ -155,7 +162,7 @@ export function PropsBar({
             </svg>
           </Btn>
           {pop === 'width' && (
-            <div className={`absolute left-0 top-[calc(100%+6px)] z-40 w-[176px] rounded-[var(--r-field)] bg-surface-3 p-2 ${SHADOW}`}>
+            <div className={`absolute left-0 top-[calc(100%+6px)] z-40 max-md:fixed max-md:inset-x-2 max-md:bottom-2 max-md:top-auto max-md:w-auto w-[176px] rounded-[var(--r-field)] bg-surface-3 p-2 ${SHADOW}`}>
               <p className="px-1 pb-1 text-[11px] text-faint">두께</p>
               <div className="flex gap-1">
                 {[1, 2, 3, 4].map((wv) => (
@@ -201,8 +208,8 @@ export function PropsBar({
         </>
       )}
       {(s.type === 'rect' || s.type === 'channel' || s.type === 'fib') && (
-        <Btn label={`채움 ${FILLS.find((f) => f.v === fill)?.name ?? ''}`} wide disabled={L} on={fill > 0} onClick={() => onPatch({ fill: cycle(FILLS, fill) })}>
-          채움 {FILLS.find((f) => f.v === fill)?.name ?? ''}
+        <Btn label={`채움: ${FILLS.find((f) => f.v === fill)?.name ?? ''}`} wide disabled={L} on={fill > 0} onClick={() => onPatch({ fill: cycle(FILLS, fill) })}>
+          {fill > 0 ? `채움 ${FILLS.find((f) => f.v === fill)?.name ?? ''}` : '채움'}
         </Btn>
       )}
       {s.type === 'channel' && (
@@ -217,7 +224,7 @@ export function PropsBar({
               수준
             </Btn>
             {pop === 'fib' && (
-              <div className={`absolute left-0 top-[calc(100%+6px)] z-40 w-[150px] rounded-[var(--r-field)] bg-surface-3 p-1.5 ${SHADOW}`}>
+              <div className={`absolute left-0 top-[calc(100%+6px)] z-40 max-md:fixed max-md:inset-x-2 max-md:bottom-2 max-md:top-auto max-md:w-auto w-[150px] rounded-[var(--r-field)] bg-surface-3 p-1.5 ${SHADOW}`}>
                 {fibOn(s).map((l) => (
                   <label key={l.level} className="flex cursor-pointer items-center gap-2 rounded-[6px] px-1.5 py-1 text-[12px] text-mute hover:bg-surface-2">
                     <input
@@ -227,7 +234,7 @@ export function PropsBar({
                         onPatch({ levels: fibOn(s).map((x) => ({ v: x.level, on: x.level === l.level ? !x.on : x.on })) })
                       }
                     />
-                    <span className="h-2 w-2 rounded-full" style={{ background: l.color }} />
+                    <span className="h-2 w-2 rounded-full" style={{ background: cssColor(s.style.color) }} />
                     <span className="num">{l.level}</span>
                   </label>
                 ))}
@@ -278,12 +285,13 @@ export function PropsBar({
 
 /** 가로선 가격 직접 입력 */
 function PriceInput({ s, disabled, onPrice }: { s: Shape; disabled: boolean; onPrice: (p: number) => void }) {
-  const [v, setV] = useState(String(Math.round(s.pts[0].p)));
-  useEffect(() => setV(String(Math.round(s.pts[0].p))), [s.pts]);
+  const fmt = (p: number) => won(Math.round(p));
+  const [v, setV] = useState(fmt(s.pts[0].p));
+  useEffect(() => setV(fmt(s.pts[0].p)), [s.pts]);
   const apply = () => {
     const p = Number(v.replace(/[^\d.]/g, ''));
     if (Number.isFinite(p) && p > 0) onPrice(p);
-    else setV(String(Math.round(s.pts[0].p)));
+    else setV(fmt(s.pts[0].p));
   };
   return (
     <input
@@ -295,10 +303,10 @@ function PriceInput({ s, disabled, onPrice }: { s: Shape; disabled: boolean; onP
       onBlur={apply}
       onKeyDown={(e) => {
         if (e.key === 'Enter') apply();
-        if (e.key === 'Escape') setV(String(Math.round(s.pts[0].p)));
+        if (e.key === 'Escape') setV(fmt(s.pts[0].p));
         e.stopPropagation();
       }}
-      className="num h-8 w-[84px] shrink-0 rounded-[6px] bg-surface-2 px-2 text-right text-[12px] text-fg outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-line)] max-md:h-11"
+      className="num h-8 w-[92px] shrink-0 rounded-[6px] bg-surface-2 px-2 text-right text-[12px] text-fg outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-line)] max-md:h-11"
     />
   );
 }
@@ -315,7 +323,8 @@ export interface MenuItem {
 export function ContextMenu({ x, y, items, onClose, sheet }: { x: number; y: number; items: MenuItem[]; onClose: () => void; sheet: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    // 메뉴 상자에 포커스(마우스로 열었을 때 첫 줄에 포커스 표시가 생기지 않게). 화살표 아래로 첫 줄부터.
+    ref.current?.focus();
     const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
     window.addEventListener('pointerdown', close);
     return () => window.removeEventListener('pointerdown', close);
@@ -324,9 +333,11 @@ export function ContextMenu({ x, y, items, onClose, sheet }: { x: number; y: num
     <div
       ref={ref}
       role="menu"
-      className={`z-50 rounded-[var(--r-field)] bg-surface-3 p-1 ${SHADOW} ${sheet ? 'fixed inset-x-2 bottom-2' : 'absolute w-[200px]'}`}
+      tabIndex={-1}
+      className={`z-50 outline-none rounded-[var(--r-field)] bg-surface-3 p-1 ${SHADOW} ${sheet ? 'fixed inset-x-2 bottom-2' : 'absolute w-[200px]'}`}
       style={sheet ? undefined : { left: x, top: y }}
       onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -351,7 +362,7 @@ export function ContextMenu({ x, y, items, onClose, sheet }: { x: number; y: num
           }`}
         >
           {it.label}
-          {it.hint && <span className="text-[11px] text-faint">{it.hint}</span>}
+          {it.hint && !sheet && <span className="text-[11px] text-faint">{it.hint}</span>}
         </button>
       ))}
     </div>
@@ -361,7 +372,7 @@ export function ContextMenu({ x, y, items, onClose, sheet }: { x: number; y: num
 /** 도형 한 줄 요약 */
 export function summary(s: Shape) {
   const d = (t: string) => (t ? t.slice(5).replace('-', '/') : '');
-  if (s.type === 'hline' || s.type === 'hray') return `${won(s.pts[0].p)}원${s.text ? ` · ${s.text}` : ''}`;
+  if (s.type === 'hline' || s.type === 'hray') return `${s.text ? `${s.text} · ` : ''}${won(s.pts[0].p)}원`;
   if (s.type === 'vline') return d(s.pts[0].t);
   if (s.type === 'text') return (s.text ?? '').slice(0, 12);
   return s.pts.length > 1 ? `${d(s.pts[0].t)} → ${d(s.pts[1].t)}` : d(s.pts[0].t);
@@ -482,7 +493,7 @@ export function HelpPopover({ onClose }: { onClose: () => void }) {
     <div
       role="dialog"
       aria-label="단축키"
-      className={`absolute left-2 top-10 z-50 w-[320px] max-w-[calc(100%-16px)] rounded-[var(--r-field)] bg-surface-3 p-3 ${SHADOW}`}
+      className={`absolute left-2 top-10 z-50 w-[380px] max-w-[calc(100%-16px)] rounded-[var(--r-field)] bg-surface-3 p-3 ${SHADOW}`}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between">
@@ -495,7 +506,7 @@ export function HelpPopover({ onClose }: { onClose: () => void }) {
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="num whitespace-nowrap text-fg">{k}</dt>
-            <dd className="text-mute">{v}</dd>
+            <dd className="break-keep text-mute">{v}</dd>
           </div>
         ))}
       </dl>

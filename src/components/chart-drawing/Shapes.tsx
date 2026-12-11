@@ -46,9 +46,11 @@ const nfPct = (v: number) => `${signed(v)}%`;
 /** 글 너비 어림(11~12px 한글·숫자 섞임). 라벨 바탕 크기에만 쓴다. */
 const textW = (t: string, size = 11) => [...t].reduce((w, ch) => w + (/[가-힣]/.test(ch) ? size * 0.95 : size * 0.58), 0);
 
-function Pill({ x, y, text, color, anchor = 'start', fg }: { x: number; y: number; text: string; color?: string; anchor?: 'start' | 'end' | 'middle'; fg?: string }) {
+function Pill({ x, y, text, color, anchor = 'start', fg, max }: { x: number; y: number; text: string; color?: string; anchor?: 'start' | 'end' | 'middle'; fg?: string; max: number }) {
   const w = textW(text) + 12;
-  const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+  const at = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+  // 그림 영역 밖으로 잘리지 않게 안쪽으로 붙인다
+  const left = Math.max(2, Math.min(at, max - w - 2));
   return (
     <g pointerEvents="none">
       <rect x={left} y={y - 10} width={w} height={20} rx={5} fill={color ?? LABEL_BG} fillOpacity={color ? 0.9 : 0.94} />
@@ -206,7 +208,7 @@ function ShapeViewImpl({ s, vp, selected, hovered, interactive, onDown, onHover,
           <rect x={x} y={y} width={rw} height={rh} fill={c} fillOpacity={0.14} {...(hit ?? {})} />
           <line x1={cx} y1={a.y} x2={cx} y2={b.y} stroke={c} strokeWidth={1.5} markerEnd={`url(#dw-arrow-${m.up ? 'up' : 'down'})`} pointerEvents="none" />
           <line x1={a.x} y1={(a.y + b.y) / 2} x2={b.x} y2={(a.y + b.y) / 2} stroke={c} strokeWidth={1} strokeOpacity={0.6} pointerEvents="none" />
-          <Pill x={cx} y={Math.min(Math.max(ly, 12), vp.h - 12)} text={m.text} anchor="middle" color={c} fg="#ffffff" />
+          <Pill x={cx} y={Math.min(Math.max(ly, 12), vp.h - 12)} text={m.text} anchor="middle" color={c} fg="#ffffff" max={vp.w} />
         </g>
       );
     }
@@ -253,7 +255,7 @@ function ShapeViewImpl({ s, vp, selected, hovered, interactive, onDown, onHover,
       const x2 = s.extendRight ? vp.w + 10 : Math.max(A.x, B.x);
       if (x1 > vp.w || x2 < 0) return null;
       const rows = prices
-        .map((r, i) => ({ ...r, color: levels[i].color, y: vp.y(r.price) }))
+        .map((r) => ({ ...r, color, y: vp.y(r.price) }))
         .filter((r): r is typeof r & { y: number } => r.y !== null);
       const f = fillOf(s);
       return (
@@ -271,7 +273,8 @@ function ShapeViewImpl({ s, vp, selected, hovered, interactive, onDown, onHover,
                   width={x2 - x1}
                   height={Math.abs(r.y - nx.y)}
                   fill={nx.color}
-                  fillOpacity={f}
+                  // 한 색이라 띠를 번갈아 옅게 · 진하게
+                  fillOpacity={i % 2 ? f * 0.5 : f}
                   pointerEvents="none"
                 />
               );
@@ -365,7 +368,7 @@ function ShapeViewImpl({ s, vp, selected, hovered, interactive, onDown, onHover,
         // 선을 가리지 않게 오르는 선은 끝점 아래, 내리는 선은 끝점 위에 둔다.
         const ly = Math.min(Math.max(B.y + (rising ? 20 : -20), 12), vp.h - 12);
         const right = B.x + 10 + textW(text) + 12 < vp.w;
-        label = <Pill x={right ? B.x + 10 : B.x - 10} y={ly} text={text} anchor={right ? 'start' : 'end'} />;
+        label = <Pill x={right ? B.x + 10 : B.x - 10} y={ly} text={text} anchor={right ? 'start' : 'end'} max={vp.w} />;
       }
       return (
         <g>
