@@ -302,7 +302,8 @@ function PriceInput({ s, disabled, onPrice }: { s: Shape; disabled: boolean; onP
       onChange={(e) => setV(e.target.value)}
       onBlur={apply}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') apply();
+        // 한글 조합을 확정하는 Enter 는 넘긴다
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) apply();
         if (e.key === 'Escape') setV(fmt(s.pts[0].p));
         e.stopPropagation();
       }}
@@ -335,7 +336,8 @@ export function ContextMenu({ x, y, items, onClose, sheet }: { x: number; y: num
       role="menu"
       tabIndex={-1}
       className={`z-50 outline-none rounded-[var(--r-field)] bg-surface-3 p-1 ${SHADOW} ${sheet ? 'fixed inset-x-2 bottom-2' : 'absolute w-[200px]'}`}
-      style={sheet ? undefined : { left: x, top: y }}
+      // 메뉴 상자 자체의 포커스 테두리는 끈다(전역 :focus-visible 규칙이 덧그림). 줄마다의 포커스는 바탕색으로 보인다.
+      style={sheet ? { outline: 'none' } : { left: x, top: y, outline: 'none' }}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
@@ -550,7 +552,7 @@ export function TextEditor({
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === 'Escape') onCancel();
-          if (e.key === 'Enter' && !(multiline && e.shiftKey)) {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && !(multiline && e.shiftKey)) {
             e.preventDefault();
             onDone(v.trim());
           }

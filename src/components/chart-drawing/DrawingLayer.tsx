@@ -496,7 +496,7 @@ export default function DrawingLayer({
       { label: showAll ? '모두 숨기기' : '모두 보이기', onClick: () => setShowAll((v) => !v) },
       { label: allLocked ? '모두 잠금 풀기' : '모두 잠금', disabled: store.shapes.length === 0, onClick: lockAll },
       { label: '도형 목록', onClick: () => setListOpen(true) },
-      { label: '모두 지우기', disabled: store.shapes.length + store.unknownCount === 0, onClick: () => setConfirmClear(true) },
+      { label: '모두 지우기', disabled: store.shapes.length === 0, onClick: () => setConfirmClear(true) },
     ];
   };
 
@@ -543,7 +543,8 @@ export default function DrawingLayer({
         setHelpOpen((v) => !v);
         return;
       }
-      if (selShape && !selShape.locked && e.key.startsWith('Arrow') && vpRef.current) {
+      // 메뉴 · 도구 막대가 이미 처리한 화살표(탐색)는 도형 이동으로 쓰지 않는다.
+      if (selShape && !selShape.locked && e.key.startsWith('Arrow') && vpRef.current && !e.defaultPrevented && !menu) {
         e.preventDefault();
         const v = vpRef.current;
         const k = e.shiftKey ? 10 : 1;
@@ -651,7 +652,7 @@ export default function DrawingLayer({
         canRedo={store.canRedo}
         undo={store.undo}
         redo={store.redo}
-        count={store.shapes.length + store.unknownCount}
+        count={store.shapes.length}
         disabled={!store.ready}
         onClear={() => setConfirmClear(true)}
       />
@@ -804,7 +805,7 @@ export default function DrawingLayer({
           <div className="absolute inset-0 z-50 grid place-items-center bg-[rgb(0_0_0/0.35)]" onPointerDown={(e) => e.stopPropagation()}>
             <div role="alertdialog" aria-modal="true" aria-labelledby="dw-clear-t" className="w-[260px] rounded-[var(--r-panel)] bg-surface-3 p-4 shadow-[0_16px_40px_rgb(0_0_0/0.45)]">
               <p id="dw-clear-t" className="text-[13.5px] font-semibold text-fg">
-                도형 {store.shapes.length + store.unknownCount}개를 모두 지울까요?
+                도형 {store.shapes.length}개를 모두 지울까요?
               </p>
               <p className="mt-1 text-[12px] text-mute">지운 뒤에도 되돌리기로 살릴 수 있어요.</p>
               <div className="mt-3.5 flex justify-end gap-2">

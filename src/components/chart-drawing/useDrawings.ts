@@ -12,8 +12,7 @@ import {
   splitRaw,
   undoHistory,
   type History,
-  type Shape,
-} from './model';
+  type Shape, toSaved } from './model';
 
 export class SaveError extends Error {
   constructor(public status: number) {
@@ -76,18 +75,23 @@ export function useDrawings(symbol: string, api: DrawingsApi) {
   apiRef.current = api;
   latest.current = hist.now;
 
-  const payload = () => [...latest.current, ...unknown.current];
+  const payload = () => [...latest.current.map(toSaved), ...unknown.current];
+  /** 종목 세대. 종목이 바뀌면 늘려서, 앞 종목의 저장 응답 · 재시도가 새 종목 상태를 건드리지 않게 한다. */
+  const gen = useRef(0);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     if (!dirty.current || !loaded.current) return;
     // 동시 요청은 하나. 보내는 중에 바뀌면 끝난 뒤 다시 센다.
     if (inflight.current) return;
+    const my = gen.current;
+    const body = payload();
     inflight.current = true;
     dirty.current = false;
     setStatus((s) => (s === 'retrying' ? s : 'saving'));
     try {
-      await apiRef.current.save(symbol, payload());
+      await apiRef.current.save(symbol, body);
+      if (my !== gen.current) return;
       tries.current = 0;
       if (dirty.current) {
         timer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
@@ -96,6 +100,8 @@ export function useDrawings(symbol: string, api: DrawingsApi) {
         window.setTimeout(() => setStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
       }
     } catch (e) {
+      // 그사이 종목이 바뀌었으면 앞 종목 저장은 접는다(떠날 때 keepalive 로 한 번 더 보냈다).
+      if (my !== gen.current) return;
       dirty.current = true;
       if (e instanceof SaveError && e.status === 413) {
         setStatus('tooBig');
@@ -106,7 +112,7 @@ export function useDrawings(symbol: string, api: DrawingsApi) {
         setStatus('error');
       }
     } finally {
-      inflight.current = false;
+      if (my === gen.current) inflight.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
@@ -143,6 +149,9 @@ export function useDrawings(symbol: string, api: DrawingsApi) {
       if (dirty.current && loaded.current) void apiRef.current.save(symbol, payload(), true).catch(() => {});
       dirty.current = false;
       loaded.current = false;
+      gen.current++;
+      inflight.current = false;
+      tries.current = 0;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
@@ -176,12 +185,8 @@ export function useDrawings(symbol: string, api: DrawingsApi) {
   const change = useCallback((next: Shape[]) => setHist((h) => commitHistory(h, next)), []);
   const undo = useCallback(() => setHist(undoHistory), []);
   const redo = useCallback(() => setHist(redoHistory), []);
-  /** 모두 지우기: 읽지 못한 항목까지 지운다 */
-  const clearAll = useCallback(() => {
-    unknown.current = [];
-    setUnknownCount(0);
-    setHist((h) => commitHistory(h, []));
-  }, []);
+  /** 모두 지우기: 이 화면이 그리는 도형만 지운다. 읽지 못한 항목(다른 버전)은 되돌리기 기록 밖이라 지우지 않고 그대로 둔다. */
+  const clearAll = useCallback(() => setHist((h) => commitHistory(h, [])), []);
 
   return {
     shapes: hist.now,

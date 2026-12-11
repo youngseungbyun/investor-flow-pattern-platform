@@ -223,8 +223,11 @@ export function splitRaw(raw: unknown): { shapes: Shape[]; unknown: unknown[] } 
       const pts = r.pts as Pt[];
       if (pts.length > 0 && pts.every((q) => q && isNum(q.p))) {
         const st = (r.style ?? {}) as Partial<Style>;
+        // 옛 코드용으로 같이 적은 칸(toSaved)은 버리고 pts 만 믿는다.
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { price, label, t1, p1, t2, p2, ...rest } = r;
         shapes.push({
-          ...(r as unknown as Shape),
+          ...(rest as unknown as Shape),
           id: idOf(r.id),
           pts: pts.map((q) => ({ t: typeof q.t === 'string' ? q.t : '', p: q.p })),
           style: {
@@ -265,6 +268,17 @@ export function splitRaw(raw: unknown): { shapes: Shape[]; unknown: unknown[] } 
 }
 
 export const upgrade = (raw: unknown) => splitRaw(raw).shapes;
+
+/**
+ * 저장용 모양. 가로선 · 추세선에는 옛(v1) 칸도 같이 적는다.
+ * 예전 배포로 되돌려도 옛 코드가 price · t1/p1/t2/p2 를 읽어 그대로 그리게 하려는 것이다.
+ * 새 코드는 v: 2 항목에서 이 칸을 읽지 않는다.
+ */
+export function toSaved(s: Shape): Record<string, unknown> {
+  if (s.type === 'hline') return { ...s, price: s.pts[0].p, label: s.text };
+  if (s.type === 'trend' && s.pts[1]) return { ...s, t1: s.pts[0].t, p1: s.pts[0].p, t2: s.pts[1].t, p2: s.pts[1].p };
+  return { ...s };
+}
 
 /* ───────── 되돌리기 · 다시하기 ───────── */
 

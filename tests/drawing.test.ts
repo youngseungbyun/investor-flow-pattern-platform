@@ -12,6 +12,8 @@ import {
 import {
   HISTORY_LIMIT,
   TOOL,
+  splitRaw,
+  toSaved,
   commitHistory,
   historyOf,
   makeShape,
@@ -171,4 +173,17 @@ test('통째 이동: 봉 · 가격만큼, 세로선은 날짜만', async () => {
   assert.deepEqual(shiftPts(pts, 'trend', 2, 10, ix), [{ t: '2026-01-07', p: 110 }, { t: '2026-01-09', p: 130 }]);
   assert.deepEqual(shiftPts(pts, 'vline', 1, 10, ix), [{ t: '2026-01-06', p: 100 }, { t: '2026-01-08', p: 120 }]);
   assert.deepEqual(shiftPts([{ t: '', p: 5 }], 'hline', 3, 1.5, ix), [{ t: '', p: 6.5 }]);
+});
+
+test('toSaved: 가로선 · 추세선은 옛 칸도 적고, 다시 읽으면 같은 도형', () => {
+  const h = makeShape(TOOL.hline, [{ t: '2026-01-02', p: 100 }], DEFAULT_STYLE);
+  h.text = '지지선';
+  const tr = makeShape(TOOL.trend, [{ t: '2026-01-02', p: 100 }, { t: '2026-01-09', p: 120 }], DEFAULT_STYLE);
+  const saved = [toSaved(h), toSaved(tr)];
+  assert.equal(saved[0].price, 100);
+  assert.equal(saved[0].label, '지지선');
+  assert.deepEqual([saved[1].t1, saved[1].p1, saved[1].t2, saved[1].p2], ['2026-01-02', 100, '2026-01-09', 120]);
+  const back = splitRaw(JSON.parse(JSON.stringify(saved)));
+  assert.equal(back.unknown.length, 0);
+  assert.deepEqual(back.shapes, [h, tr]);
 });
