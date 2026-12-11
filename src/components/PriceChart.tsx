@@ -18,13 +18,14 @@ import {
   createChart,
   createSeriesMarkers,
   type IChartApi,
-  type IPriceLine,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type SeriesMarker,
   type Time,
 } from 'lightweight-charts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import DrawingLayer, { SaveLine } from './chart-drawing/DrawingLayer';
+import { httpDrawingsApi, useDrawings, type DrawingsApi } from './chart-drawing/useDrawings';
 
 export interface ChartBar {
   date: string;
@@ -46,13 +47,6 @@ export interface PatternInfo {
   stage?: string;
 }
 
-type Drawing =
-  | { id: string; type: 'hline'; price: number; label?: string }
-  | { id: string; type: 'trend'; t1: string; p1: number; t2: string; p2: number };
-
-type Mode = 'none' | 'hline' | 'trend';
-
-const uid = () => Math.random().toString(36).slice(2, 10);
 const n = (v: string | number) => (typeof v === 'number' ? v : Number(v));
 const nf = new Intl.NumberFormat('ko-KR');
 
@@ -310,6 +304,7 @@ export default function PriceChart({
   flowMarkers = [],
   supportLines = [],
   investorLabels = {},
+  drawingsApi = httpDrawingsApi,
 }: {
   symbol: string;
   bars: ChartBar[];
@@ -317,18 +312,16 @@ export default function PriceChart({
   flowMarkers?: FlowMarker[];
   supportLines?: ChartSupportLine[];
   investorLabels?: Record<string, string>;
+  /** 도형 저장소. 기본은 /api/drawings, 개발 화면은 메모리 저장소를 넣는다. */
+  drawingsApi?: DrawingsApi;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volumeRef = useRef<ISeriesApi<'Histogram'> | null>(null);
-  const priceLinesRef = useRef<Map<string, IPriceLine>>(new Map());
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
 
-  const [mode, setMode] = useState<Mode>('none');
-  const [drawings, setDrawings] = useState<Drawing[]>([]);
-  const [pending, setPending] = useState<{ t: string; p: number } | null>(null);
-  const [saved, setSaved] = useState<'idle' | 'saving' | 'ok'>('idle');
+  const drawingStore = useDrawings(symbol, drawingsApi);
   const [overlayTick, setOverlayTick] = useState(0);
   const [showPattern, setShowPattern] = useState(0);
   const [showFlow, setShowFlow] = useState(true);
@@ -646,7 +639,6 @@ export default function PriceChart({
       chartRef.current = null;
       candleRef.current = null;
       volumeRef.current = null;
-      priceLinesRef.current.clear();
     };
   }, []);
 
@@ -680,111 +672,12 @@ export default function PriceChart({
     return () => timers.forEach(window.clearTimeout);
   }, [view, range, tf]);
 
-  /* ─── 저장된 도형 불러오기 ─── */
-  useEffect(() => {
-    fetch(`/api/drawings?symbol=${symbol}`)
-      .then((r) => r.json())
-      .then((d) => setDrawings(Array.isArray(d.drawings) ? (d.drawings as Drawing[]) : []))
-      .catch(() => setDrawings([]));
-  }, [symbol]);
-
-  /* ─── 수평선 반영 ─── */
-  useEffect(() => {
-    const candles = candleRef.current;
-    if (!candles) return;
-    const t = readTheme();
-    const live = priceLinesRef.current;
-    const want = new Set(drawings.filter((d) => d.type === 'hline').map((d) => d.id));
-
-    for (const [id, line] of live) {
-      if (!want.has(id)) {
-        candles.removePriceLine(line);
-        live.delete(id);
-      }
-    }
-    for (const d of drawings) {
-      if (d.type !== 'hline' || live.has(d.id)) continue;
-      live.set(
-        d.id,
-        candles.createPriceLine({
-          price: d.price,
-          color: t.fg,
-          lineWidth: 2,
-          axisLabelVisible: true,
-          title: d.label ?? '지지선',
-        }),
-      );
-    }
-    setOverlayTick((x) => x + 1);
-  }, [drawings]);
-
-  /* ─── 저장 ─── */
-  const persist = useCallback(
-    async (next: Drawing[]) => {
-      setSaved('saving');
-      await fetch(`/api/drawings?symbol=${symbol}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
-      });
-      setSaved('ok');
-      setTimeout(() => setSaved('idle'), 1500);
-    },
-    [symbol],
-  );
-
-  const commit = useCallback(
-    (next: Drawing[]) => {
-      setDrawings(next);
-      void persist(next);
-    },
-    [persist],
-  );
-
-  /* ─── 클릭으로 그리기 ─── */
-  const onHostClick = useCallback(
-    (ev: React.MouseEvent<HTMLDivElement>) => {
-      if (mode === 'none') return;
-      const chart = chartRef.current;
-      const candles = candleRef.current;
-      const host = hostRef.current;
-      if (!chart || !candles || !host) return;
-
-      const rect = host.getBoundingClientRect();
-      const x = ev.clientX - rect.left;
-      const y = ev.clientY - rect.top;
-      const price = candles.coordinateToPrice(y);
-      if (price === null) return;
-
-      if (mode === 'hline') {
-        commit([...drawings, { id: uid(), type: 'hline', price: Number(Number(price).toFixed(2)) }]);
-        setMode('none');
-        return;
-      }
-
-      const time = chart.timeScale().coordinateToTime(x);
-      if (time === null) return;
-      const t = String(time);
-      if (!pending) {
-        setPending({ t, p: Number(price) });
-      } else {
-        commit([
-          ...drawings,
-          { id: uid(), type: 'trend', t1: pending.t, p1: pending.p, t2: t, p2: Number(price) },
-        ]);
-        setPending(null);
-        setMode('none');
-      }
-    },
-    [mode, drawings, pending, commit],
-  );
-
   /* ─── SVG 오버레이 좌표 계산 ─── */
   const overlay = useMemo(() => {
     void overlayTick;
     const chart = chartRef.current;
     const candles = candleRef.current;
-    if (!chart || !candles) return { trends: [], points: [], lines: [], dots: [] };
+    if (!chart || !candles) return { points: [], lines: [], dots: [] };
 
     const ts = chart.timeScale();
 
@@ -823,15 +716,6 @@ export default function PriceChart({
       return x === null || y === null ? null : { x, y };
     };
 
-    const trends = drawings
-      .filter((d): d is Extract<Drawing, { type: 'trend' }> => d.type === 'trend')
-      .map((d) => {
-        const a = xy(d.t1, d.p1);
-        const b = xy(d.t2, d.p2);
-        return a && b ? { id: d.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y } : null;
-      })
-      .filter((v) => v !== null);
-
     const points = geometry.points
       .map((p) => {
         const c = xy(p.t, p.price);
@@ -847,8 +731,14 @@ export default function PriceChart({
       })
       .filter((v) => v !== null);
 
-    return { trends, points, lines, dots };
-  }, [drawings, geometry, overlayTick, view, flowByBar]);
+    return { points, lines, dots };
+  }, [geometry, overlayTick, view, flowByBar]);
+
+  /** 도형 자석 · 좌표에 쓰는 숫자 봉 */
+  const drawBars = useMemo(
+    () => view.bars.map((b) => ({ date: b.date, o: n(b.o), h: n(b.h), l: n(b.l), c: n(b.c) })),
+    [view],
+  );
 
   return (
     <div className="card">
@@ -899,29 +789,8 @@ export default function PriceChart({
             </select>
           )}
 
-          <span className="ml-1 text-[12px] text-faint">그리기</span>
-          <button
-            onClick={() => { setMode(mode === 'hline' ? 'none' : 'hline'); setPending(null); }}
-            className="chip"
-            data-on={mode === 'hline' ? 'true' : 'false'}
-          >
-            수평선
-          </button>
-          <button
-            onClick={() => { setMode(mode === 'trend' ? 'none' : 'trend'); setPending(null); }}
-            className="chip"
-            data-on={mode === 'trend' ? 'true' : 'false'}
-          >
-            추세선
-          </button>
-          <button onClick={() => commit([])} className="chip">지우기</button>
-          <span className="text-[11.5px] text-faint">
-            {mode === 'hline' && '차트를 누르면 그 가격에 선을 그려요'}
-            {mode === 'trend' && (pending ? '끝점을 눌러 주세요' : '시작점을 눌러 주세요')}
-            {mode === 'none' && `도형 ${drawings.length}개`}
-          </span>
-          <span className="ml-auto text-[11.5px] text-faint">
-            {saved === 'saving' ? '저장 중' : saved === 'ok' ? '저장됨' : ''}
+          <span className="ml-auto">
+            <SaveLine status={drawingStore.status} retry={drawingStore.retry} />
           </span>
         </div>
 
@@ -1000,12 +869,16 @@ export default function PriceChart({
         </div>
       </div>
 
-      <div className="relative">
+      <DrawingLayer
+        chart={ready ? chartRef.current : null}
+        series={ready ? candleRef.current : null}
+        bars={drawBars}
+        tf={tf}
+        store={drawingStore}
+      >
         <div
           ref={hostRef}
-          onClick={onHostClick}
           className="chart-host h-[min(58svh,460px)] w-full touch-pan-y sm:h-[min(68vh,620px)]"
-          style={{ cursor: mode === 'none' ? 'crosshair' : 'copy' }}
         />
         {hover && (
           <div
@@ -1078,9 +951,6 @@ export default function PriceChart({
         )}
 
         <svg className="pointer-events-none absolute inset-0 h-full w-full">
-          {overlay.trends.map((t) => (
-            <line key={t.id} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--fg)" strokeWidth={2} />
-          ))}
           {overlay.lines.map((l) => (
             <line
               key={l.id}
@@ -1106,7 +976,7 @@ export default function PriceChart({
             />
           ))}
         </svg>
-      </div>
+      </DrawingLayer>
     </div>
   );
 }
