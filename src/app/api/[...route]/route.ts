@@ -170,11 +170,22 @@ export async function PUT(req: Request, ctx: Ctx) {
   if (overLimit(req, 20, 'put')) return tooMany();
   const { route } = await ctx.params;
   if (route[0] !== 'drawings') return bad('지원하지 않는 경로', 404);
-  // 인증 없는 쓰기 경로라 본문 크기를 막아 둔다(도형 수백 개면 충분한 크기).
-  if (Number(req.headers.get('content-length') ?? 0) > 200_000) return bad('본문이 너무 커요.', 413);
+  // 로그인이 없는 서비스라 우리 화면에서 온 저장만 받고, 크기 · 모양 · 종목을 확인한다(2027-01-01 보안 점검).
+  const origin = req.headers.get('origin');
+  if (!origin || !URL.canParse(origin) || new URL(origin).host !== req.headers.get('host')) return bad('이 화면에서만 저장할 수 있어요.', 403);
   const symbol = new URL(req.url).searchParams.get('symbol');
-  if (!symbol) return bad('symbol 이 필요합니다.');
-  const payload = await req.json();
+  if (!symbol || !/^[0-9A-Z]{6}$/.test(symbol)) return bad('symbol 이 필요합니다.');
+  // content-length 는 보내는 쪽이 속이거나 뺄 수 있어 받은 글자 수로 센다.
+  const text = await req.text();
+  if (text.length > 200_000) return bad('본문이 너무 커요.', 413);
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return bad('도형 배열이 필요해요.');
+  }
+  if (!Array.isArray(payload) || payload.length > 500) return bad('도형은 500개까지 저장할 수 있어요.');
+  if ((await query('select 1 from instruments where symbol = $1', [symbol])).length === 0) return bad('없는 종목이에요.', 404);
   await exec(
     `insert into chart_drawings (user_id, symbol, payload_json, updated_at)
      values ($1,$2,$3, now())
@@ -182,7 +193,7 @@ export async function PUT(req: Request, ctx: Ctx) {
        set payload_json = excluded.payload_json, updated_at = now()`,
     [env.defaultUserId, symbol, JSON.stringify(payload)],
   );
-  return json({ ok: true, symbol, count: Array.isArray(payload) ? payload.length : 0 });
+  return json({ ok: true, symbol, count: payload.length });
 }
 
 /* ───────────────────────────── status ───────────────────────────── */
