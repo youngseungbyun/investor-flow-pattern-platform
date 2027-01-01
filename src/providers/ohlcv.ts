@@ -10,7 +10,7 @@
 import { bulkInsert, compact, env, exec, fetchJson, int, isWeekend, parseNum, todayKst } from '../lib/core';
 
 const BASE =
-  'https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo';
+  'https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3';
 
 interface RawItem {
   basDt: string;
